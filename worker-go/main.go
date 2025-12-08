@@ -3,7 +3,6 @@ package main
 import (
 	"bytes"
 	"encoding/json"
-	"fmt"
 	"log"
 	"net/http"
 	"os"
@@ -13,64 +12,102 @@ import (
 )
 
 type WeatherMsg struct {
-	Timestamp   string  `json:"timestamp"`
-	Lat         string  `json:"lat"`
-	Lon         string  `json:"lon"`
 	Temperature float64 `json:"temperature"`
 	Humidity    float64 `json:"humidity"`
-	Windspeed   float64 `json:"windspeed"`
-	PrecipProb  float64 `json:"precip_prob"`
-	Weathercode int     `json:"weathercode"`
+	Pressure    float64 `json:"pressure"`
+	WindSpeed   float64 `json:"windSpeed"`
+	Description string  `json:"description"`
 }
 
 func main() {
-	rabbitURL := fmt.Sprintf("amqp://%s:%s@%s:5672/",
-		os.Getenv("RABBITMQ_USER"),
-		os.Getenv("RABBITMQ_PASS"),
-		os.Getenv("RABBITMQ_HOST"))
+
+	rabbitURL := os.Getenv("RABBIT_URL")
+	if rabbitURL == "" {
+		rabbitURL = "amqp://admin:admin@rabbitmq:5672/"
+	}
+
+	log.Println("Conectando ao RabbitMQ em:", rabbitURL)
 
 	conn, err := amqp.Dial(rabbitURL)
 	if err != nil {
-		log.Fatalf("dial: %v", err)
+		log.Fatalf("Erro ao conectar no RabbitMQ: %v", err)
 	}
 	defer conn.Close()
+
 	ch, err := conn.Channel()
-	if err != nil { log.Fatalf("channel: %v", err) }
+	if err != nil {
+		log.Fatalf("Erro ao abrir channel: %v", err)
+	}
 	defer ch.Close()
 
 	q, err := ch.QueueDeclare("weather_queue", true, false, false, false, nil)
-	if err != nil { log.Fatalf("q declare: %v", err) }
+	if err != nil {
+		log.Fatalf("Erro ao declarar fila: %v", err)
+	}
 
-	msgs, err := ch.Consume(q.Name, "", false, false, false, false, nil)
-	if err != nil { log.Fatalf("consume: %v", err) }
+	msgs, err := ch.Consume(q.Name, "", true, false, false, false, nil)
+	if err != nil {
+		log.Fatalf("Erro ao consumir fila: %v", err)
+	}
+
+	log.Println("Worker Go iniciado. Aguardando mensagens...")
 
 	for d := range msgs {
-		var w WeatherMsg
-		if err := json.Unmarshal(d.Body, &w); err != nil {
-			log.Printf("bad json: %v", err)
-			d.Nack(false, false)
+
+		log.Printf("📥 Recebido da fila: %s", string(d.Body))
+
+		raw := make(map[string]interface{})
+		if err := json.Unmarshal(d.Body, &raw); err != nil {
+			log.Println("Erro ao decodificar JSON bruto:", err)
 			continue
 		}
-		// send to backend
-		go func(delivery amqp.Delivery, payload WeatherMsg) {
-			b, _ := json.Marshal(payload)
-			req, _ := http.NewRequest("POST", "http://backend-nest:3000/api/weather/logs", bytes.NewBuffer(b))
-			req.Header.Set("Content-Type","application/json")
-			client := &http.Client{ Timeout: 10 * time.Second }
-			resp, err := client.Do(req)
-			if err != nil {
-				log.Printf("post error: %v", err)
-				delivery.Nack(false, true) // requeue
-				return
-			}
-			defer resp.Body.Close()
-			if resp.StatusCode >= 200 && resp.StatusCode < 300 {
-				delivery.Ack(false)
-				log.Printf("acked message; posted OK")
-			} else {
-				log.Printf("backend error code: %d", resp.StatusCode)
-				delivery.Nack(false, true)
-			}
-		}(d, w)
+
+		w := WeatherMsg{
+			Temperature: getFloat(raw["temperature"], raw["temp"]),
+			Humidity:    getFloat(raw["humidity"], raw["hum"]),
+			Pressure:    getFloat(raw["pressure"], raw["press"]),
+			WindSpeed:   getFloat(raw["windSpeed"], raw["wind_speed"]),
+			Description: getString(raw["description"]),
+		}
+
+		body, _ := json.Marshal(w)
+
+		req, _ := http.NewRequest("POST",
+			"http://backend-nest:3000/api/weather/logs",
+			bytes.NewBuffer(body),
+		)
+		req.Header.Set("Content-Type", "application/json")
+
+		client := &http.Client{Timeout: 10 * time.Second}
+		resp, err := client.Do(req)
+		if err != nil {
+			log.Println("Erro ao enviar ao backend:", err)
+			continue
+		}
+
+		if resp.StatusCode >= 200 && resp.StatusCode < 300 {
+			log.Println("✔ Dados enviados com sucesso para o backend!")
+		} else {
+			log.Printf("❌ Backend retornou erro %d — payload enviado: %s", resp.StatusCode, string(body))
+		}
+
+		resp.Body.Close()
 	}
+}
+
+func getFloat(a interface{}, b interface{}) float64 {
+	if val, ok := a.(float64); ok {
+		return val
+	}
+	if val, ok := b.(float64); ok {
+		return val
+	}
+	return 0
+}
+
+func getString(a interface{}) string {
+	if val, ok := a.(string); ok {
+		return val
+	}
+	return ""
 }
