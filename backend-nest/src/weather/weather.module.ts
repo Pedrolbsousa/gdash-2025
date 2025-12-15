@@ -1,7 +1,7 @@
 import { Module } from '@nestjs/common';
 import { MongooseModule } from '@nestjs/mongoose';
-import { WeatherService } from './weather.service';
 import { WeatherController } from './weather.controller';
+import { WeatherService } from './weather.service';
 import { WeatherLog, WeatherLogSchema } from './schemas/weather-log.schema';
 
 @Module({
@@ -12,6 +12,5 @@ import { WeatherLog, WeatherLogSchema } from './schemas/weather-log.schema';
   ],
   controllers: [WeatherController],
   providers: [WeatherService],
-  exports: [WeatherService], // se outro módulo precisar (opcional)
 })
 export class WeatherModule {}
