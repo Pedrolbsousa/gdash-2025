@@ -2,11 +2,13 @@ import React, { useState } from "react";
 import axios from "axios";
 import Logo from "../../img/logo.png";
 import bg from "../../img/bg.png";
+import { useNavigate } from "react-router-dom";
 
-function StarWarsLoginDesktop() {
+function Login() {
+  const navigate = useNavigate();
 
   const [email, setEmail] = useState("");
-  const [senha, setSenha] = useState("");
+  const [password, setPassword] = useState("");
   const [loading, setLoading] = useState(false);
   const [erro, setErro] = useState("");
 
@@ -16,19 +18,23 @@ function StarWarsLoginDesktop() {
     setLoading(true);
 
     try {
-      const response = await axios.post("http://localhost:3000/auth/login", {
-        email,
-        senha
-      });
+      const response = await axios.post(
+        "http://localhost:3000/api/auth/login",
+        {
+          email,
+          password,
+        }
+      );
 
       console.log("LOGIN OK:", response.data);
 
-      localStorage.setItem("token", response.data.token);
+      localStorage.setItem("token", response.data.access_token);
+      localStorage.setItem("user", JSON.stringify(response.data.user));
 
-      window.location.href = "/dashboard";
+      navigate("/dashboard");
 
     } catch (error) {
-      console.log(error);
+      console.error(error);
       setErro("Email ou senha incorretos!");
     } finally {
       setLoading(false);
@@ -53,7 +59,6 @@ function StarWarsLoginDesktop() {
         </h2>
 
         <div className="space-y-6">
-
           <div>
             <label className="text-gray-300 text-sm">Email</label>
             <input
@@ -71,8 +76,8 @@ function StarWarsLoginDesktop() {
               type="password"
               className="w-full mt-1 p-4 bg-white/10 text-white rounded-full outline-none"
               placeholder="Digite sua senha"
-              value={senha}
-              onChange={(e) => setSenha(e.target.value)}
+              value={password}
+              onChange={(e) => setPassword(e.target.value)}
             />
           </div>
 
@@ -88,10 +93,16 @@ function StarWarsLoginDesktop() {
             {loading ? "Entrando..." : "Entrar"}
           </button>
 
+          <p className="text-gray-300 text-sm text-center">
+            Não tenho conta?{" "}
+            <a href="/register" className="text-[#42a5ff]">
+              Cadastro
+            </a>
+          </p>
         </div>
       </form>
     </div>
   );
 }
 
-export default StarWarsLoginDesktop;
+export default Login;

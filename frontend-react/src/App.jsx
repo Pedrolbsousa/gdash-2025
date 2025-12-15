@@ -1,13 +1,11 @@
-import './App.css'
-import StarWarsLoginDesktop from './pages/login'
+import { Outlet } from "react-router-dom";
 
 function App() {
-
   return (
-    <>
-      <StarWarsLoginDesktop />
-    </>
-  )
+    <div className="min-h-screen bg-black text-white">
+      <Outlet />
+    </div>
+  );
 }
 
-export default App
+export default App;
